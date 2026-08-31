@@ -3,7 +3,7 @@ import { useState } from "react";
 import Login from "./Login";
 import Register from "./Register";
 
-import StudentDashboard from "./studentdashboard";
+import StudentDashboard from "./StudentDashboard";
 import FacultyDashboard from "./FacultyDashboard";
 import AdminDashboard from "./AdminDashboard";
 

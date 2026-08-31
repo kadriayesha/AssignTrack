@@ -1,31 +1,17 @@
-* {
-  box-sizing: border-box;
-}
-
 html,
 body,
 #root {
-  margin: 0;
-  padding: 0;
+  width: 100%;
   min-width: 100%;
   min-height: 100%;
+  margin: 0;
+  padding: 0;
 }
 
 body {
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    Arial,
-    sans-serif;
-
-  background: #faf8ff;
-  color: #302238;
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
 }
 
-button,
-input {
-  font-family: inherit;
+* {
+  box-sizing: border-box;
 }
