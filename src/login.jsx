@@ -30,27 +30,12 @@ function Login({ onSwitch, onLogin }) {
       return;
     }
 
-    const users =
-      JSON.parse(localStorage.getItem("assigntrackUsers")) || [];
-
-    const user = users.find(
-      (item) =>
-        item.username.toLowerCase() ===
-          username.trim().toLowerCase() &&
-        item.password === password
-    );
-
-    if (!user) {
-      setError("Invalid username or password.");
-      return;
-    }
-
-    setPopupName(user.name);
-    setPopup(true);
-
-    setTimeout(() => {
-      onLogin(user);
-    }, 1800);
+    onLogin({ username: username.trim(), password })
+      .then((user) => {
+        setPopupName(user.name);
+        setPopup(true);
+      })
+      .catch((loginError) => setError(loginError.message));
   };
 
   return (

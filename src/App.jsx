@@ -1,21 +1,21 @@
 import { useState } from "react";
 
-import Login from "./Login";
-import Register from "./Register";
+import Login from "./login";
+import Register from "./register";
 
-import StudentDashboard from "./StudentDashboard";
-import FacultyDashboard from "./FacultyDashboard";
-import AdminDashboard from "./AdminDashboard";
+import PortalDashboard from "./PortalDashboard";
+import { getStoredUser, login, logout } from "./api";
 
 function App() {
   const [page, setPage] = useState("login");
-  const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(getStoredUser);
 
   // ==============================
   // LOGIN
   // ==============================
 
-  const handleLogin = (user) => {
+  const handleLogin = async (credentials) => {
+    const user = await login(credentials);
     setCurrentUser(user);
   };
 
@@ -24,6 +24,7 @@ function App() {
   // ==============================
 
   const handleLogout = () => {
+    logout();
     setCurrentUser(null);
     setPage("login");
   };
@@ -34,34 +35,8 @@ function App() {
 
   if (currentUser) {
 
-    // STUDENT
-    if (currentUser.role === "student") {
-      return (
-        <StudentDashboard
-          user={currentUser}
-          onLogout={handleLogout}
-        />
-      );
-    }
-
-    // FACULTY
-    if (currentUser.role === "faculty") {
-      return (
-        <FacultyDashboard
-          user={currentUser}
-          onLogout={handleLogout}
-        />
-      );
-    }
-
-    // ADMIN
-    if (currentUser.role === "admin") {
-      return (
-        <AdminDashboard
-          user={currentUser}
-          onLogout={handleLogout}
-        />
-      );
+    if (["student", "faculty", "admin"].includes(currentUser.role)) {
+      return <PortalDashboard user={currentUser} onLogout={handleLogout} />;
     }
 
     // UNKNOWN ROLE

@@ -90,65 +90,28 @@ function Register({ onSwitch, onRegistered }) {
       return;
     }
 
-    // GET EXISTING USERS
-    const users =
-      JSON.parse(localStorage.getItem("assigntrackUsers")) || [];
-
-    // USERNAME CHECK
-    const usernameExists = users.some(
-      (user) =>
-        user.username.toLowerCase() ===
-        username.trim().toLowerCase()
-    );
-
-    if (usernameExists) {
-      setError(
-        "This username is already taken. Please choose another username."
-      );
-      return;
-    }
-
-    // EMAIL CHECK
-    const emailExists = users.some(
-      (user) =>
-        user.email.toLowerCase() ===
-        email.trim().toLowerCase()
-    );
-
-    if (emailExists) {
-      setError("An account with this email already exists.");
-      return;
-    }
-
-    // ==========================================
-    // CREATE NEW STUDENT ACCOUNT
-    // ==========================================
-
     const newUser = {
       name: name.trim(),
       username: username.trim(),
       email: email.trim(),
-      password: password,
-
-      // EVERY NORMAL REGISTRATION IS A STUDENT
-      role: "student",
+      password,
     };
 
-    // SAVE USER
-    users.push(newUser);
-
-    localStorage.setItem(
-      "assigntrackUsers",
-      JSON.stringify(users)
-    );
-
-    // SHOW SUCCESS POPUP
-    setPopup(true);
-
-    // GO TO LOGIN
-    setTimeout(() => {
-      onRegistered(newUser);
-    }, 2000);
+    fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(newUser),
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Registration failed.");
+        return data;
+      })
+      .then(() => {
+        setPopup(true);
+        setTimeout(() => onRegistered(newUser), 2000);
+      })
+      .catch((registerError) => setError(registerError.message));
   };
 
   return (
