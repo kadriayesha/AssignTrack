@@ -1,14 +1,52 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import Login from "./login";
 import Register from "./register";
 
 import PortalDashboard from "./PortalDashboard";
-import { getStoredUser, login, logout } from "./api";
+import { dashboardPath, login, logout } from "./api";
 
 function App() {
   const [page, setPage] = useState("login");
-  const [currentUser, setCurrentUser] = useState(getStoredUser);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authError] = useState(() => new URLSearchParams(window.location.search).get("authError") || "");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("authToken");
+    if (!token) return;
+    localStorage.setItem("assigntrackToken", token);
+    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) => response.json())
+      .then((data) => {
+        if (data.user) {
+          localStorage.setItem("assigntrackUser", JSON.stringify(data.user));
+          setCurrentUser(data.user);
+        }
+      })
+      .finally(() => window.history.replaceState({}, document.title, "/"));
+  }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem("assigntrackToken");
+    if (!token) return;
+    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } })
+      .then((response) => {
+        if (!response.ok) throw new Error("Session expired.");
+        return response.json();
+      })
+      .then(({ user }) => {
+        localStorage.setItem("assigntrackUser", JSON.stringify(user));
+        const requestedRole = window.location.pathname.split("/")[1];
+        if (["student", "faculty", "admin"].includes(requestedRole) && requestedRole !== user.role) {
+          window.history.replaceState({}, document.title, dashboardPath(user.role));
+        }
+      })
+      .catch(() => {
+        logout();
+        setCurrentUser(null);
+      });
+    }, [currentUser]);
 
   // ==============================
   // LOGIN
@@ -16,6 +54,7 @@ function App() {
 
   const handleLogin = async (credentials) => {
     const user = await login(credentials);
+    window.history.replaceState({}, document.title, dashboardPath(user.role));
     setCurrentUser(user);
   };
 
@@ -27,6 +66,7 @@ function App() {
     logout();
     setCurrentUser(null);
     setPage("login");
+    window.history.replaceState({}, document.title, "/");
   };
 
   // ==============================
@@ -61,6 +101,7 @@ function App() {
         <Login
           onSwitch={() => setPage("register")}
           onLogin={handleLogin}
+          initialError={authError}
         />
       ) : (
         <Register

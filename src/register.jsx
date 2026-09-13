@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   User,
-  AtSign,
   Mail,
   Lock,
   Eye,
@@ -16,7 +15,6 @@ import "./register.css";
 function Register({ onSwitch, onRegistered }) {
 
   const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -54,19 +52,6 @@ function Register({ onSwitch, onRegistered }) {
       return;
     }
 
-    // USERNAME VALIDATION
-    if (!username.trim()) {
-      setError("Please enter a username.");
-      return;
-    }
-
-    if (!/^[a-zA-Z0-9_]{4,20}$/.test(username)) {
-      setError(
-        "Username must be 4-20 characters and contain only letters, numbers or _."
-      );
-      return;
-    }
-
     // EMAIL VALIDATION
     if (!email.trim()) {
       setError("Please enter your email.");
@@ -83,27 +68,22 @@ function Register({ onSwitch, onRegistered }) {
       setError("Password does not meet all the requirements.");
       return;
     }
-
-    // CONFIRM PASSWORD
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
 
-    const newUser = {
-      name: name.trim(),
-      username: username.trim(),
-      email: email.trim(),
-      password,
-    };
-
+    const newUser = { name: name.trim(), email: email.trim(), password };
     fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(newUser),
     })
       .then(async (response) => {
-        const data = await response.json();
+        const contentType = response.headers.get("content-type") || "";
+        const data = contentType.includes("application/json")
+          ? await response.json()
+          : { message: await response.text() };
         if (!response.ok) throw new Error(data.message || "Registration failed.");
         return data;
       })
@@ -124,29 +104,6 @@ function Register({ onSwitch, onRegistered }) {
       <div className="register-visual">
 
         <div className="register-visual-content">
-
-          {/* COLLEGE BRANDING */}
-
-          <div className="college-branding">
-
-            <img
-              src="/aiktc-logo.png"
-              alt="Anjuman-I-Islam Kalsekar Technical Campus"
-              className="college-logo"
-            />
-
-            <div className="college-info">
-
-              <h3>ANJUMAN-I-ISLAM</h3>
-
-              <p>KALSEKAR TECHNICAL CAMPUS</p>
-
-              <span>PANVEL, NAVI MUMBAI</span>
-
-            </div>
-
-          </div>
-
 
           {/* ASSIGNTRACK BRANDING */}
 
@@ -268,46 +225,11 @@ function Register({ onSwitch, onRegistered }) {
             </div>
 
 
-            {/* USERNAME */}
-
-            <div className="register-input-group">
-
-              <label>Username</label>
-
-              <div className="register-input-wrapper">
-
-                <span className="register-input-icon">
-
-                  <AtSign
-                    size={16}
-                    strokeWidth={1.8}
-                  />
-
-                </span>
-
-                <input
-                  type="text"
-                  placeholder="Choose a unique username"
-                  value={username}
-                  onChange={(e) =>
-                    setUsername(e.target.value)
-                  }
-                />
-
-              </div>
-
-              <small>
-                4–20 characters • letters, numbers and _
-              </small>
-
-            </div>
-
-
             {/* EMAIL */}
 
             <div className="register-input-group">
 
-              <label>Email Address</label>
+              <label>College Email</label>
 
               <div className="register-input-wrapper">
 
@@ -322,7 +244,7 @@ function Register({ onSwitch, onRegistered }) {
 
                 <input
                   type="email"
-                  placeholder="Enter your email"
+                  placeholder="Enter your AIKTC college email"
                   value={email}
                   onChange={(e) =>
                     setEmail(e.target.value)

@@ -41,7 +41,20 @@ These seeded accounts are for local development only:
 - `/api/admin`: dashboard, users, subjects, assignments
 - `/api/files/:filename`: authenticated submission downloads
 
-Set `JWT_SECRET` and `PORT` in the environment for non-development use. The local JSON store is intentionally simple for a BSc project demo; a MongoDB adapter can replace `server/data/assigntrack.json` without changing the frontend API contract.
+Set `JWT_SECRET` and `PORT` in the environment for non-development use. Copy `.env.example` to `.env` to configure local values.
+
+### Google login setup
+
+Google login is implemented with Google's OAuth 2.0 authorization-code flow. It is intentionally disabled until credentials are supplied; the button will return a configuration error rather than pretending a login succeeded.
+
+1. Create an OAuth 2.0 Web application credential in Google Cloud Console.
+2. Add `http://localhost:5000/api/auth/google/callback` as an authorized redirect URI.
+3. Copy `.env.example` to `.env` and fill `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, and `FRONTEND_URL`.
+4. Restart `npm run server` or `npm run dev:full`.
+
+Existing Google accounts are linked by email. New Google accounts receive the safe default `student` role; an admin can later manage the account.
+
+The local JSON store is intentionally simple for a BSc project demo; a MongoDB adapter can replace `server/data/assigntrack.json` without changing the frontend API contract.
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

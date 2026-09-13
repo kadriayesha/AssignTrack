@@ -18,6 +18,10 @@ export async function login(credentials) {
   return data.user;
 }
 
+export function dashboardPath(role) {
+  return `/${role}/dashboard`;
+}
+
 export function logout() {
   localStorage.removeItem('assigntrackToken');
   localStorage.removeItem('assigntrackUser');

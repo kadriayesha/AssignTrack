@@ -10,13 +10,13 @@ import {
 
 import "./login.css";
 
-function Login({ onSwitch, onLogin }) {
-  const [username, setUsername] = useState("");
+function Login({ onSwitch, onLogin, initialError = "" }) {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
 
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const [popup, setPopup] = useState(false);
   const [popupName, setPopupName] = useState("");
 
@@ -25,12 +25,12 @@ function Login({ onSwitch, onLogin }) {
 
     setError("");
 
-    if (!username.trim() || !password.trim()) {
-      setError("Please enter username and password.");
+    if (!email.trim() || !password.trim()) {
+      setError("Please enter college email and password.");
       return;
     }
 
-    onLogin({ username: username.trim(), password })
+    onLogin({ email: email.trim(), password })
       .then((user) => {
         setPopupName(user.name);
         setPopup(true);
@@ -155,11 +155,11 @@ function Login({ onSwitch, onLogin }) {
 
           <form onSubmit={handleLogin}>
 
-            {/* USERNAME */}
+            {/* COLLEGE EMAIL */}
 
             <div className="input-group">
 
-              <label>Username</label>
+              <label>College Email</label>
 
               <div className="input-wrapper">
 
@@ -171,11 +171,11 @@ function Login({ onSwitch, onLogin }) {
                 </span>
 
                 <input
-                  type="text"
-                  placeholder="Enter your username"
-                  value={username}
+                  type="email"
+                  placeholder="Enter your AIKTC college email"
+                  value={email}
                   onChange={(e) =>
-                    setUsername(e.target.value)
+                    setEmail(e.target.value)
                   }
                 />
 
@@ -305,11 +305,7 @@ function Login({ onSwitch, onLogin }) {
 
             <button
               type="button"
-              onClick={() =>
-                alert(
-                  "Google login will be connected when authentication is added."
-                )
-              }
+              onClick={() => { window.location.href = "/api/auth/google"; }}
             >
               <span>G</span>
               Continue with Google

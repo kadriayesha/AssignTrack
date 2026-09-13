@@ -13,6 +13,8 @@ const uploadDir = path.join(__dirname, 'uploads');
 const dbFile = path.join(dataDir, 'assigntrack.json');
 const PORT = Number(globalThis.process.env.PORT || 5000);
 const JWT_SECRET = globalThis.process.env.JWT_SECRET || 'assigntrack-development-secret';
+const COLLEGE_EMAIL_PATTERN = /^[^\s@]+@aiktc\.ac\.in$/i;
+const STUDENT_EMAIL_PATTERN = /^([0-9]{2})bit([0-9]+)@aiktc\.ac\.in$/i;
 
 fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(uploadDir, { recursive: true });
@@ -22,10 +24,10 @@ const now = () => new Date().toISOString();
 
 function createSeed() {
   const users = [
-    { id: 'u_admin', name: 'System Administrator', username: 'admin', email: 'admin@assigntrack.local', passwordHash: bcrypt.hashSync('Admin@123', 10), role: 'admin', active: true, createdAt: now() },
-    { id: 'u_faculty', name: 'Dr. Ayesha Khan', username: 'faculty', email: 'faculty@assigntrack.local', passwordHash: bcrypt.hashSync('Faculty@123', 10), role: 'faculty', facultyId: 'FAC-001', department: 'Information Technology', active: true, createdAt: now() },
-    { id: 'u_student', name: 'Shahbaz Anjum', username: 'student', email: 'student@assigntrack.local', passwordHash: bcrypt.hashSync('Student@123', 10), role: 'student', studentId: 'STU-001', course: 'BSc Information Technology', department: 'Information Technology', semester: 'VI', active: true, createdAt: now() },
-    { id: 'u_student2', name: 'Mira Desai', username: 'mira', email: 'mira@assigntrack.local', passwordHash: bcrypt.hashSync('Student@123', 10), role: 'student', studentId: 'STU-002', course: 'BSc Information Technology', department: 'Information Technology', semester: 'VI', active: true, createdAt: now() },
+    { id: 'u_admin', name: 'System Administrator', username: 'admin', email: 'admin@aiktc.ac.in', passwordHash: bcrypt.hashSync('Admin@123', 10), role: 'admin', isActive: true, isAuthorized: true, createdAt: now(), updatedAt: now() },
+    { id: 'u_faculty', name: 'Prof. Rahul Sharma', username: 'rahul.sharma', email: 'rahul.sharma@aiktc.ac.in', passwordHash: bcrypt.hashSync('Faculty@123', 10), role: 'faculty', facultyId: 'FAC-001', department: 'Information Technology', isActive: true, isAuthorized: true, createdAt: now(), updatedAt: now() },
+    { id: 'u_student', name: 'Shahbaz Anjum', username: '24bit14', email: '24bit14@aiktc.ac.in', passwordHash: bcrypt.hashSync('Student@123', 10), role: 'student', studentId: 'STU-001', enrollmentYear: 2024, course: 'BSc Information Technology', department: 'BSc IT', rollNumber: '14', semester: 'VI', isActive: true, isAuthorized: true, createdAt: now(), updatedAt: now() },
+    { id: 'u_student2', name: 'Mira Desai', username: '25bit32', email: '25bit32@aiktc.ac.in', passwordHash: bcrypt.hashSync('Student@123', 10), role: 'student', studentId: 'STU-002', enrollmentYear: 2025, course: 'BSc Information Technology', department: 'BSc IT', rollNumber: '32', semester: 'VI', isActive: true, isAuthorized: true, createdAt: now(), updatedAt: now() },
   ];
   const subjects = [
     { id: 'sub_web', name: 'Web Development', code: 'WDEV601', facultyId: 'u_faculty', studentIds: ['u_student', 'u_student2'], active: true, createdAt: now() },
@@ -49,11 +51,76 @@ function loadDb() {
     fs.writeFileSync(dbFile, JSON.stringify(seed, null, 2));
     return seed;
   }
-  return JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  const stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+  let changed = false;
+  const legacyIdentityMap = { 'admin@assigntrack.local': 'admin@aiktc.ac.in', 'faculty@assigntrack.local': 'rahul.sharma@aiktc.ac.in', 'student@assigntrack.local': '24bit14@aiktc.ac.in', 'mira@assigntrack.local': '25bit32@aiktc.ac.in' };
+  stored.users = (stored.users || []).map((user) => {
+    const next = { ...user };
+    if (legacyIdentityMap[next.email?.toLowerCase()]) { next.email = legacyIdentityMap[next.email.toLowerCase()]; next.username = next.email.split('@')[0]; changed = true; }
+    if (next.active !== undefined && next.isActive === undefined) { next.isActive = next.active; changed = true; }
+    if (next.isAuthorized === undefined) { next.isAuthorized = next.role === 'faculty' || next.role === 'admin'; changed = true; }
+    if (next.role === 'student' && !next.enrollmentYear) {
+      const student = STUDENT_EMAIL_PATTERN.exec(next.email || '');
+      if (student) { next.enrollmentYear = 2000 + Number(student[1]); next.department = 'BSc IT'; next.rollNumber = student[2]; changed = true; }
+    }
+    if (!next.updatedAt) { next.updatedAt = next.createdAt || now(); changed = true; }
+    return next;
+  });
+  if (changed) fs.writeFileSync(dbFile, JSON.stringify(stored, null, 2));
+  return stored;
 }
 
 let db = loadDb();
 const save = () => fs.writeFileSync(dbFile, JSON.stringify(db, null, 2));
+
+function ensureDemoData() {
+  const faculty = db.users.find((user) => user.id === 'u_faculty');
+  const student = db.users.find((user) => user.id === 'u_student');
+  if (!faculty || !student) return;
+  const admin = db.users.find((user) => user.id === 'u_admin');
+  if (admin) admin.name = 'Admin User';
+  faculty.name = 'Prof. Rahul Sharma';
+  const databaseAssignment = db.assignments.find((assignment) => assignment.id === 'a_db');
+  if (databaseAssignment) {
+    databaseAssignment.title = 'MongoDB Database Design';
+    databaseAssignment.description = 'Design a MongoDB data model and document the collections, relationships, and indexing decisions.';
+  }
+  const subjects = [
+    ['sub_cloud', 'Cloud Computing', 'CLOUD603'],
+    ['sub_se', 'Software Engineering', 'SE604'],
+  ];
+  subjects.forEach(([idValue, name, code]) => {
+    if (!db.subjects.some((subject) => subject.id === idValue)) {
+      db.subjects.push({ id: idValue, name, code, facultyId: faculty.id, studentIds: [student.id, 'u_student2'], active: true, createdAt: now() });
+    }
+  });
+  const demoAssignments = [
+    ['a_cloud', 'Cloud Architecture Report', 'sub_cloud', '2026-09-24T23:59:00.000Z', 20],
+    ['a_se', 'Software Testing Assignment', 'sub_se', '2026-09-27T23:59:00.000Z', 20],
+  ];
+  demoAssignments.forEach(([idValue, title, subjectId, deadline, maximumMarks]) => {
+    if (!db.assignments.some((assignment) => assignment.id === idValue)) {
+      db.assignments.push({ id: idValue, title, description: `Complete the ${title.toLowerCase()} and submit your work for review.`, instructions: 'Submit a readable PDF or ZIP file before the deadline.', subjectId, facultyId: faculty.id, studentIds: [student.id, 'u_student2'], deadline, maximumMarks, allowedFileTypes: ['pdf', 'zip'], maxFileSize: 10, attemptsAllowed: 2, resources: [], active: true, createdAt: now(), updatedAt: now() });
+    }
+  });
+  const seedSubmission = (submissionId, assignmentId, status, marks, feedback, filename) => {
+    if (!db.submissions.some((submission) => submission.id === submissionId)) {
+      const filePath = path.join(uploadDir, filename);
+      if (!fs.existsSync(filePath)) fs.writeFileSync(filePath, `AssignTrack demo file for ${assignmentId}`);
+      db.submissions.push({ id: submissionId, assignmentId, studentId: student.id, file: { name: filename, path: filename, size: fs.statSync(filePath).size, type: 'application/pdf' }, comment: 'Development demo submission', submittedAt: now(), attemptNumber: 1, status, maximumMarks: db.assignments.find((item) => item.id === assignmentId).maximumMarks, ...(status === 'graded' ? { marks, feedback, evaluatedBy: faculty.id, evaluatedAt: now() } : {}) });
+    }
+  };
+  seedSubmission('demo_submission_db', 'a_db', 'submitted', null, '', 'demo-database-design.pdf');
+  seedSubmission('demo_submission_cloud', 'a_cloud', 'graded', 17, 'Strong architecture choices. Add more detail to the cost analysis.', 'demo-cloud-report.pdf');
+  const notification = (idValue, title, message, type, link) => {
+    if (!db.notifications.some((item) => item.id === idValue)) db.notifications.push({ id: idValue, recipientId: student.id, title, message, type, read: false, createdAt: now(), link });
+  };
+  notification('demo_notification_cloud', 'Assignment graded', 'Cloud Architecture Report has been graded: 17/20.', 'grade', '/student/grades');
+  notification('demo_notification_db', 'Submission received', 'Your MongoDB Database Design submission is being reviewed.', 'submission', '/student/submissions');
+  save();
+}
+
+ensureDemoData();
 const publicUser = (user) => {
   const safeUser = { ...user };
   delete safeUser.passwordHash;
@@ -68,21 +135,29 @@ const assignmentView = (assignment, studentId) => ({
   submission: db.submissions.filter((item) => item.assignmentId === assignment.id && (!studentId || item.studentId === studentId)).sort((a, b) => b.attemptNumber - a.attemptNumber)[0] || null,
 });
 const fail = (res, status, message) => res.status(status).json({ message });
+const isCollegeEmail = (email) => COLLEGE_EMAIL_PATTERN.test(String(email || '').trim());
+const studentDetails = (email) => {
+  const match = STUDENT_EMAIL_PATTERN.exec(String(email || '').trim().toLowerCase());
+  return match ? { enrollmentYear: 2000 + Number(match[1]), department: 'BSc IT', rollNumber: match[2] } : null;
+};
+const accountIsUsable = (user) => Boolean(user && user.isActive !== false && user.active !== false && (user.role !== 'faculty' || user.isAuthorized === true));
 
 function auth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return fail(res, 401, 'Authentication required.');
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
-    if (!findUser(req.user.id)?.active) return fail(res, 401, 'This account is inactive.');
+    const claims = jwt.verify(token, JWT_SECRET);
+    const user = findUser(claims.id);
+    if (!accountIsUsable(user)) return fail(res, 401, 'Your account is currently inactive. Please contact the administrator.');
+    req.user = { id: user.id, role: user.role };
     next();
   } catch {
     return fail(res, 401, 'Your session has expired.');
   }
 }
 
-const allow = (...roles) => (req, res, next) => roles.includes(req.user.role) ? next() : fail(res, 403, 'You do not have permission for this action.');
+const allow = (...roles) => (req, res, next) => roles.includes(req.user.role) ? next() : fail(res, 403, 'You are not authorized to access this page.');
 
 const storage = multer.diskStorage({
   destination: uploadDir,
@@ -97,31 +172,82 @@ const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 }, fileFil
 const app = express();
 app.use(cors());
 app.use(express.json());
+app.get('/', (_req, res) => res.json({ name: 'AssignTrack API', status: 'ok', frontend: 'http://localhost:5173', health: '/api/health' }));
+app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'assigntrack-api', timestamp: now() }));
 
 app.post('/api/auth/login', async (req, res) => {
-  const identity = String(req.body.username || req.body.email || '').trim().toLowerCase();
-  const user = db.users.find((item) => item.username.toLowerCase() === identity || item.email.toLowerCase() === identity);
-  if (!user || !user.active || !(await bcrypt.compare(String(req.body.password || ''), user.passwordHash))) return fail(res, 401, 'Invalid username or password.');
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!isCollegeEmail(email)) return fail(res, 400, 'Please use your AIKTC college email address.');
+  const user = db.users.find((item) => item.email.toLowerCase() === email);
+  if (!user) return fail(res, 404, 'Account not found. Please register or contact the administrator.');
+  if (user.role === 'faculty' && user.isAuthorized !== true) return fail(res, 403, 'This faculty account has not been authorized.');
+  if (user.isActive === false || user.active === false) return fail(res, 403, 'Your account is currently inactive. Please contact the administrator.');
+  if (!(await bcrypt.compare(String(req.body.password || ''), user.passwordHash))) return fail(res, 401, 'Invalid email or password.');
   const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '8h' });
   res.json({ token, user: publicUser(user) });
 });
 
 app.post('/api/auth/register', async (req, res) => {
-  const { name, username, email, password } = req.body;
-  if (!name || !username || !email || !password) return fail(res, 400, 'All fields are required.');
-  if (db.users.some((user) => user.username.toLowerCase() === username.toLowerCase() || user.email.toLowerCase() === email.toLowerCase())) return fail(res, 409, 'Username or email already exists.');
-  const user = { id: id('u'), name: name.trim(), username: username.trim(), email: email.trim(), passwordHash: await bcrypt.hash(password, 10), role: 'student', studentId: `STU-${String(db.users.length).padStart(3, '0')}`, course: 'BSc Information Technology', department: 'Information Technology', semester: 'VI', active: true, createdAt: now() };
+  const { name, email, password } = req.body;
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!name || !normalizedEmail || !password) return fail(res, 400, 'Full name, college email, and password are required.');
+  if (!isCollegeEmail(normalizedEmail)) return fail(res, 400, 'Please use your AIKTC college email address.');
+  const student = studentDetails(normalizedEmail);
+  if (!student) return fail(res, 400, 'Please enter a valid AIKTC BSc IT student email.');
+  if (db.users.some((user) => user.email.toLowerCase() === normalizedEmail)) return fail(res, 409, 'This college email is already registered.');
+  const user = { id: id('u'), name: name.trim(), username: normalizedEmail.split('@')[0], email: normalizedEmail, passwordHash: await bcrypt.hash(password, 10), role: 'student', studentId: `STU-${String(db.users.length).padStart(3, '0')}`, course: 'BSc Information Technology', ...student, semester: 'VI', isActive: true, isAuthorized: true, createdAt: now(), updatedAt: now() };
   db.users.push(user); save(); res.status(201).json({ user: publicUser(user) });
 });
 app.get('/api/auth/me', auth, (req, res) => res.json({ user: publicUser(findUser(req.user.id)) }));
 app.post('/api/auth/logout', (_req, res) => res.json({ message: 'Logged out.' }));
+
+const googleStates = new Map();
+app.get('/api/auth/google', (req, res) => {
+  const clientId = globalThis.process.env.GOOGLE_CLIENT_ID;
+  const redirectUri = globalThis.process.env.GOOGLE_REDIRECT_URI || `${req.protocol}://${req.get('host')}/api/auth/google/callback`;
+  if (!clientId || !globalThis.process.env.GOOGLE_CLIENT_SECRET) {
+    return res.redirect(`/?authError=${encodeURIComponent('Google login requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server environment.')}`);
+  }
+  const state = id('google_state');
+  googleStates.set(state, true);
+  const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid email profile', access_type: 'offline', prompt: 'select_account', state });
+  res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
+});
+app.get('/api/auth/google/callback', async (req, res) => {
+  const { code, state } = req.query;
+  if (!code || !state || !googleStates.has(state)) return res.status(400).send('Invalid Google OAuth state.');
+  googleStates.delete(state);
+  try {
+    const redirectUri = globalThis.process.env.GOOGLE_REDIRECT_URI || `${req.protocol}://${req.get('host')}/api/auth/google/callback`;
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: globalThis.process.env.GOOGLE_CLIENT_ID, client_secret: globalThis.process.env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: 'authorization_code' }) });
+    const tokens = await tokenResponse.json();
+    if (!tokenResponse.ok) return res.status(401).send('Google authentication failed. Check the OAuth redirect URI and credentials.');
+    const profileResponse = await fetch(`https://openidconnect.googleapis.com/v1/userinfo?access_token=${encodeURIComponent(tokens.access_token)}`);
+    const profile = await profileResponse.json();
+    if (!profile.email || !profile.sub || profile.email_verified !== true) return res.redirect(`/?authError=${encodeURIComponent('Google did not return a verified college profile.')}`);
+    const email = profile.email.toLowerCase();
+    if (!isCollegeEmail(email)) return res.redirect(`/?authError=${encodeURIComponent('Please use your AIKTC college email address.')}`);
+    const user = db.users.find((item) => item.googleId === profile.sub || item.email.toLowerCase() === email);
+    if (!user) return res.redirect(`/?authError=${encodeURIComponent('Account not found. Please register or contact the administrator.')}`);
+    if (user.role === 'faculty' && user.isAuthorized !== true) return res.redirect(`/?authError=${encodeURIComponent('This faculty account has not been authorized.')}`);
+    if (!accountIsUsable(user)) return res.redirect(`/?authError=${encodeURIComponent('Your account is currently inactive. Please contact the administrator.')}`);
+    if (!user.googleId) user.googleId = profile.sub;
+    save();
+    const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '8h' });
+    const frontend = globalThis.process.env.FRONTEND_URL || 'http://localhost:5173';
+    res.redirect(`${frontend}/?authToken=${encodeURIComponent(token)}`);
+  } catch (error) {
+    console.error('Google OAuth error:', error.message);
+    res.status(502).send('Google authentication could not be completed.');
+  }
+});
 
 app.get('/api/students/dashboard', auth, allow('student'), (req, res) => {
   const assignments = db.assignments.filter((item) => item.active && item.studentIds.includes(req.user.id)).map((item) => assignmentView(item, req.user.id));
   const submissions = db.submissions.filter((item) => item.studentId === req.user.id);
   const graded = submissions.filter((item) => item.status === 'graded');
   const average = graded.length ? Math.round(graded.reduce((sum, item) => sum + (item.marks / item.maximumMarks) * 100, 0) / graded.length) : 0;
-  res.json({ user: publicUser(findUser(req.user.id)), assignments, submissions, notifications: db.notifications.filter((item) => item.recipientId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), stats: { total: assignments.length, pending: assignments.filter((item) => !item.submission).length, submitted: submissions.length, graded: graded.length, dueSoon: assignments.filter((item) => !item.submission && new Date(item.deadline) - Date.now() < 7 * 86400000).length, average } });
+  res.json({ user: publicUser(findUser(req.user.id)), assignments, submissions, notifications: db.notifications.filter((item) => item.recipientId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), stats: { total: assignments.length, pending: assignments.filter((item) => !item.submission).length, submitted: submissions.filter((item) => item.status === 'submitted').length, graded: graded.length, dueSoon: assignments.filter((item) => !item.submission && new Date(item.deadline) > Date.now() && new Date(item.deadline) - Date.now() < 7 * 86400000).length, average } });
 });
 app.get('/api/students/assignments', auth, allow('student'), (req, res) => res.json({ assignments: db.assignments.filter((item) => item.active && item.studentIds.includes(req.user.id)).map((item) => assignmentView(item, req.user.id)) }));
 app.get('/api/students/assignments/:id', auth, allow('student'), (req, res) => { const item = db.assignments.find((assignment) => assignment.id === req.params.id && assignment.studentIds.includes(req.user.id)); return item ? res.json({ assignment: assignmentView(item, req.user.id) }) : fail(res, 404, 'Assignment not found.'); });
@@ -144,6 +270,11 @@ app.put('/api/students/profile', auth, allow('student'), (req, res) => { const u
 app.get('/api/faculty/dashboard', auth, allow('faculty'), (req, res) => { const assignments = db.assignments.filter((item) => item.facultyId === req.user.id); const submissions = db.submissions.filter((item) => assignments.some((a) => a.id === item.assignmentId)); res.json({ user: publicUser(findUser(req.user.id)), assignments: assignments.map((item) => assignmentView(item)), submissions, stats: { assignments: assignments.length, students: new Set(assignments.flatMap((item) => item.studentIds)).size, pending: submissions.filter((item) => item.status === 'submitted').length, graded: submissions.filter((item) => item.status === 'graded').length, upcoming: assignments.filter((item) => new Date(item.deadline) > Date.now()).length }, notifications: db.notifications.filter((item) => item.recipientId === req.user.id) }); });
 app.get('/api/faculty/assignments', auth, allow('faculty'), (req, res) => res.json({ assignments: db.assignments.filter((item) => item.facultyId === req.user.id).map((item) => assignmentView(item)) }));
 app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => { const { title, subjectId, description, instructions, deadline, maximumMarks, studentIds, allowedFileTypes, maxFileSize, attemptsAllowed } = req.body; if (!title || !subjectId || !deadline || !maximumMarks) return fail(res, 400, 'Title, subject, deadline, and maximum marks are required.'); const students = Array.isArray(studentIds) && studentIds.length ? studentIds : (subjectFor(subjectId)?.studentIds || []); const assignment = { id: id('assignment'), title, subjectId, description: description || '', instructions: instructions || '', deadline, maximumMarks: Number(maximumMarks), facultyId: req.user.id, studentIds: students, allowedFileTypes: allowedFileTypes || ['pdf', 'docx', 'zip'], maxFileSize: Number(maxFileSize || 10), attemptsAllowed: Number(attemptsAllowed || 1), resources: [], active: true, createdAt: now(), updatedAt: now() }; db.assignments.push(assignment); students.forEach((studentId) => db.notifications.push({ id: id('notification'), recipientId: studentId, title: 'New assignment posted', message: `${title} has been assigned to you.`, type: 'assignment', read: false, createdAt: now(), link: `/student/assignments/${assignment.id}` })); save(); res.status(201).json({ assignment: assignmentView(assignment) }); });
+app.put('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => { const assignment = db.assignments.find((item) => item.id === req.params.id && item.facultyId === req.user.id); if (!assignment) return fail(res, 404, 'Assignment not found.'); Object.assign(assignment, { title: req.body.title || assignment.title, subjectId: req.body.subjectId || assignment.subjectId, description: req.body.description ?? assignment.description, instructions: req.body.instructions ?? assignment.instructions, deadline: req.body.deadline || assignment.deadline, maximumMarks: Number(req.body.maximumMarks || assignment.maximumMarks), allowedFileTypes: req.body.allowedFileTypes || assignment.allowedFileTypes, maxFileSize: Number(req.body.maxFileSize || assignment.maxFileSize), attemptsAllowed: Number(req.body.attemptsAllowed || assignment.attemptsAllowed), studentIds: Array.isArray(req.body.studentIds) ? req.body.studentIds : assignment.studentIds, updatedAt: now() }); save(); res.json({ assignment: assignmentView(assignment) }); });
+app.delete('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => { const assignment = db.assignments.find((item) => item.id === req.params.id && item.facultyId === req.user.id); if (!assignment) return fail(res, 404, 'Assignment not found.'); assignment.active = false; assignment.updatedAt = now(); save(); res.json({ message: 'Assignment deactivated.' }); });
+app.get('/api/faculty/subjects', auth, allow('faculty'), (req, res) => res.json({ subjects: db.subjects.filter((item) => item.facultyId === req.user.id && item.active) }));
+app.get('/api/faculty/students', auth, allow('faculty'), (req, res) => { const subjectIds = db.subjects.filter((item) => item.facultyId === req.user.id).map((item) => item.id); const studentIds = [...new Set(db.assignments.filter((item) => item.facultyId === req.user.id && subjectIds.includes(item.subjectId)).flatMap((item) => item.studentIds))]; res.json({ students: studentIds.map((studentId) => publicUser(findUser(studentId))).filter(Boolean) }); });
+app.get('/api/faculty/reports', auth, allow('faculty'), (req, res) => { const assignments = db.assignments.filter((item) => item.facultyId === req.user.id); const submissions = db.submissions.filter((item) => assignments.some((assignment) => assignment.id === item.assignmentId)); const graded = submissions.filter((item) => item.status === 'graded'); res.json({ report: { submissionRate: assignments.length ? Math.round((submissions.length / (assignments.reduce((sum, item) => sum + item.studentIds.length, 0) || 1)) * 100) : 0, pending: submissions.filter((item) => item.status === 'submitted').length, averageMarks: graded.length ? Math.round(graded.reduce((sum, item) => sum + (item.marks / item.maximumMarks) * 100, 0) / graded.length) : 0, completion: assignments.map((item) => ({ title: item.title, submitted: submissions.filter((submission) => submission.assignmentId === item.id).length, total: item.studentIds.length })) } }); });
 app.get('/api/faculty/submissions', auth, allow('faculty'), (req, res) => { const owned = db.assignments.filter((item) => item.facultyId === req.user.id).map((item) => item.id); res.json({ submissions: db.submissions.filter((item) => owned.includes(item.assignmentId)).map((item) => ({ ...item, assignment: db.assignments.find((a) => a.id === item.assignmentId), student: publicUser(findUser(item.studentId)) })) }); });
 app.get('/api/faculty/submissions/:id', auth, allow('faculty'), (req, res) => { const submission = db.submissions.find((item) => item.id === req.params.id); const assignment = submission && db.assignments.find((item) => item.id === submission.assignmentId && item.facultyId === req.user.id); return submission && assignment ? res.json({ submission: { ...submission, assignment, student: publicUser(findUser(submission.studentId)) } }) : fail(res, 404, 'Submission not found.'); });
 app.get('/api/files/:filename', auth, (req, res) => { const submission = db.submissions.find((item) => item.file.path === req.params.filename); if (!submission || (req.user.role === 'student' && submission.studentId !== req.user.id) || (req.user.role === 'faculty' && db.assignments.find((item) => item.id === submission.assignmentId)?.facultyId !== req.user.id)) return fail(res, 403, 'You cannot access this file.'); res.download(path.join(uploadDir, req.params.filename), submission.file.name); });
@@ -151,8 +282,8 @@ app.post('/api/faculty/submissions/:id/evaluate', auth, allow('faculty'), (req, 
 app.post('/api/faculty/submissions/:id/resubmission', auth, allow('faculty'), (req, res) => { const submission = db.submissions.find((item) => item.id === req.params.id); const assignment = submission && db.assignments.find((item) => item.id === submission.assignmentId && item.facultyId === req.user.id); if (!submission || !assignment) return fail(res, 404, 'Submission not found.'); submission.status = 'resubmission_required'; db.notifications.push({ id: id('notification'), recipientId: submission.studentId, title: 'Resubmission requested', message: `Please resubmit ${assignment.title}.`, type: 'resubmission', read: false, createdAt: now(), link: `/student/assignments/${assignment.id}` }); save(); res.json({ submission }); });
 app.get('/api/admin/dashboard', auth, allow('admin'), (_req, res) => res.json({ stats: { students: db.users.filter((item) => item.role === 'student').length, faculty: db.users.filter((item) => item.role === 'faculty').length, subjects: db.subjects.length, assignments: db.assignments.length, submissions: db.submissions.length } }));
 app.get('/api/admin/users', auth, allow('admin'), (req, res) => res.json({ users: db.users.filter((item) => !req.query.role || item.role === req.query.role).map(publicUser) }));
-app.post('/api/admin/users', auth, allow('admin'), async (req, res) => { const { name, username, email, password, role } = req.body; if (!name || !username || !email || !password || !['student', 'faculty'].includes(role)) return fail(res, 400, 'Name, username, email, password, and valid role are required.'); if (db.users.some((item) => item.username === username || item.email === email)) return fail(res, 409, 'Username or email already exists.'); const user = { id: id('u'), name, username, email, role, passwordHash: await bcrypt.hash(password, 10), active: true, createdAt: now() }; if (role === 'student') Object.assign(user, { studentId: `STU-${String(db.users.length).padStart(3, '0')}`, course: 'BSc Information Technology', department: 'Information Technology', semester: 'VI' }); else Object.assign(user, { facultyId: `FAC-${String(db.users.length).padStart(3, '0')}`, department: 'Information Technology' }); db.users.push(user); save(); res.status(201).json({ user: publicUser(user) }); });
-app.put('/api/admin/users/:id', auth, allow('admin'), (req, res) => { const user = findUser(req.params.id); if (!user || user.role === 'admin') return fail(res, 404, 'User not found.'); Object.assign(user, { name: req.body.name || user.name, email: req.body.email || user.email, active: req.body.active ?? user.active }); save(); res.json({ user: publicUser(user) }); });
+app.post('/api/admin/users', auth, allow('admin'), async (req, res) => { const { name, email, password, facultyId, department } = req.body; const normalizedEmail = String(email || '').trim().toLowerCase(); if (!name || !normalizedEmail || !password) return fail(res, 400, 'Name, AIKTC email, and password are required.'); if (!isCollegeEmail(normalizedEmail)) return fail(res, 400, 'Please use an AIKTC college email address.'); if (studentDetails(normalizedEmail)) return fail(res, 400, 'Student accounts must be created through student registration.'); if (db.users.some((item) => item.email.toLowerCase() === normalizedEmail)) return fail(res, 409, 'This college email is already registered.'); const user = { id: id('u'), name: name.trim(), username: normalizedEmail.split('@')[0], email: normalizedEmail, role: 'faculty', facultyId: facultyId || `FAC-${String(db.users.length).padStart(3, '0')}`, department: department || 'Information Technology', passwordHash: await bcrypt.hash(password, 10), isActive: true, isAuthorized: true, createdAt: now(), updatedAt: now() }; db.users.push(user); save(); res.status(201).json({ user: publicUser(user) }); });
+app.put('/api/admin/users/:id', auth, allow('admin'), (req, res) => { const user = findUser(req.params.id); if (!user || user.role === 'admin') return fail(res, 404, 'User not found.'); if (req.body.email && !isCollegeEmail(req.body.email)) return fail(res, 400, 'Please use an AIKTC college email address.'); Object.assign(user, { name: req.body.name || user.name, email: req.body.email?.trim().toLowerCase() || user.email, facultyId: req.body.facultyId || user.facultyId, department: req.body.department || user.department, isActive: req.body.isActive ?? req.body.active ?? user.isActive ?? user.active, isAuthorized: req.body.isAuthorized ?? user.isAuthorized, updatedAt: now() }); user.active = user.isActive; save(); res.json({ user: publicUser(user) }); });
 app.get('/api/admin/subjects', auth, allow('admin'), (_req, res) => res.json({ subjects: db.subjects }));
 app.post('/api/admin/subjects', auth, allow('admin'), (req, res) => { const subject = { id: id('subject'), name: req.body.name, code: req.body.code, facultyId: req.body.facultyId || null, studentIds: req.body.studentIds || [], active: true, createdAt: now() }; if (!subject.name || !subject.code) return fail(res, 400, 'Subject name and code are required.'); db.subjects.push(subject); save(); res.status(201).json({ subject }); });
 app.put('/api/admin/subjects/:id', auth, allow('admin'), (req, res) => { const subject = db.subjects.find((item) => item.id === req.params.id); if (!subject) return fail(res, 404, 'Subject not found.'); Object.assign(subject, { name: req.body.name || subject.name, code: req.body.code || subject.code, facultyId: req.body.facultyId ?? subject.facultyId, studentIds: req.body.studentIds ?? subject.studentIds, active: req.body.active ?? subject.active }); save(); res.json({ subject }); });

@@ -10,6 +10,23 @@
   overflow: hidden;
 }
 
+.role-select-group select {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid #e1d9eb;
+  border-radius: 13px;
+  background: #ffffff;
+  color: #29203b;
+  font: inherit;
+  outline: none;
+}
+
+.role-select-group select:focus {
+  border-color: #8b4dff;
+  box-shadow: 0 0 0 3px rgba(139, 77, 255, 0.1);
+}
+
 
 /* =====================================================
    LEFT SIDE
