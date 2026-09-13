@@ -115,19 +115,16 @@ function Login({ onSwitch, onLogin, initialError = "" }) {
 
         <div className="auth-card">
 
-          {/* MOBILE BRANDING */}
+          {/* MOBILE ASSIGNTRACK BRANDING */}
 
-          <div className="mobile-logo">
+          <div className="mobile-branding">
 
             <img
-              src="/college-logo.png"
-              alt="College Logo"
+              src="/assigntrack-logo.png"
+              alt="AssignTrack"
             />
 
-            <div>
-              <strong>ANJUMAN-I-ISLAM'S</strong>
-              <span>Kalsekar Technical Campus</span>
-            </div>
+            <strong>AssignTrack</strong>
 
           </div>
 
@@ -172,7 +169,7 @@ function Login({ onSwitch, onLogin, initialError = "" }) {
 
                 <input
                   type="email"
-                  placeholder="Enter your AIKTC college email"
+                  placeholder="Enter your college email"
                   value={email}
                   onChange={(e) =>
                     setEmail(e.target.value)

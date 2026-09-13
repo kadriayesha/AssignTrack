@@ -16,6 +16,8 @@ function Register({ onSwitch, onRegistered }) {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [academicYear, setAcademicYear] = useState("");
+  const [semester, setSemester] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -63,6 +65,15 @@ function Register({ onSwitch, onRegistered }) {
       return;
     }
 
+    if (!academicYear) {
+      setError("Please select your current year.");
+      return;
+    }
+    if (!semester) {
+      setError("Please select your current semester.");
+      return;
+    }
+
     // PASSWORD VALIDATION
     if (!passwordValid) {
       setError("Password does not meet all the requirements.");
@@ -73,7 +84,7 @@ function Register({ onSwitch, onRegistered }) {
       return;
     }
 
-    const newUser = { name: name.trim(), email: email.trim(), password };
+    const newUser = { name: name.trim(), email: email.trim(), academicYear, semester, password };
     fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -244,7 +255,7 @@ function Register({ onSwitch, onRegistered }) {
 
                 <input
                   type="email"
-                  placeholder="Enter your AIKTC college email"
+                  placeholder="Enter your college email"
                   value={email}
                   onChange={(e) =>
                     setEmail(e.target.value)
@@ -253,6 +264,39 @@ function Register({ onSwitch, onRegistered }) {
 
               </div>
 
+            </div>
+
+            <div className="register-input-group">
+              <label>Current Year</label>
+              <div className="register-input-wrapper">
+                <select
+                  value={academicYear}
+                  onChange={(e) => { setAcademicYear(e.target.value); setSemester(""); }}
+                  required
+                >
+                  <option value="">Select your year</option>
+                  <option value="FY">First Year (FY)</option>
+                  <option value="SY">Second Year (SY)</option>
+                  <option value="TY">Third Year (TY)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="register-input-group">
+              <label>Current Semester</label>
+              <div className="register-input-wrapper">
+                <select
+                  value={semester}
+                  onChange={(e) => setSemester(e.target.value)}
+                  required
+                  disabled={!academicYear}
+                >
+                  <option value="">Select your semester</option>
+                  {(academicYear === "FY" ? ["I", "II"] : academicYear === "SY" ? ["III", "IV"] : academicYear === "TY" ? ["V", "VI"] : []).map((item) => (
+                    <option key={item} value={item}>Semester {item}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
 

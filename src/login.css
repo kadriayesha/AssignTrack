@@ -118,76 +118,6 @@
 
 
 /* =====================================================
-   COLLEGE BRAND
-===================================================== */
-
-.college-brand {
-  width: 100%;
-
-  display: flex;
-  align-items: center;
-
-  justify-content: center;
-
-  gap: 12px;
-
-  margin-bottom: 12px;
-}
-
-
-.college-logo {
-  width: 55px;
-  height: 55px;
-
-  object-fit: contain;
-
-  flex-shrink: 0;
-}
-
-
-.college-details {
-  text-align: left;
-}
-
-
-.college-details h3 {
-  margin: 0;
-
-  color: #29203b;
-
-  font-size: 15px;
-
-  font-weight: 800;
-
-  letter-spacing: 0.3px;
-}
-
-
-.college-details h4 {
-  margin: 3px 0 2px;
-
-  color: #4e4161;
-
-  font-size: 11px;
-
-  font-weight: 700;
-
-  letter-spacing: 0.2px;
-}
-
-
-.college-details p {
-  margin: 0;
-
-  color: #74677f;
-
-  font-size: 9px;
-
-  letter-spacing: 1px;
-}
-
-
-/* =====================================================
    ASSIGNTRACK LOGO AREA
 ===================================================== */
 
@@ -334,10 +264,10 @@
 
 
 /* =====================================================
-   MOBILE COLLEGE BRAND
+  MOBILE ASSIGNTRACK BRAND
 ===================================================== */
 
-.mobile-logo {
+.mobile-branding {
   display: none;
 }
 
@@ -914,7 +844,7 @@
   }
 
 
-  .mobile-logo {
+  .mobile-branding {
     display: flex;
 
     align-items: center;
@@ -927,7 +857,7 @@
   }
 
 
-  .mobile-logo img {
+  .mobile-branding img {
     width: 45px;
     height: 45px;
 
@@ -935,24 +865,10 @@
   }
 
 
-  .mobile-logo div {
-    display: flex;
-
-    flex-direction: column;
-  }
-
-
-  .mobile-logo strong {
+  .mobile-branding strong {
     color: #29203b;
 
     font-size: 13px;
-  }
-
-
-  .mobile-logo span {
-    color: #74677f;
-
-    font-size: 10px;
   }
 
 }
