@@ -4,7 +4,7 @@ import Login from "./login";
 import Register from "./register";
 
 import PortalDashboard from "./PortalDashboard";
-import { dashboardPath, login, logout } from "./api";
+import { dashboardPath, getStoredToken, login, logout } from "./api";
 
 function App() {
   const [page, setPage] = useState("login");
@@ -28,7 +28,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem("assigntrackToken");
+    const token = getStoredToken();
     if (!token) return;
     fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } })
       .then((response) => {

@@ -1,7 +1,7 @@
 const API_ROOT = '/api';
 
 export async function api(path, options = {}) {
-  const token = localStorage.getItem('assigntrackToken');
+  const token = getStoredToken();
   const headers = new Headers(options.headers || {});
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
@@ -12,10 +12,17 @@ export async function api(path, options = {}) {
 }
 
 export async function login(credentials) {
-  const data = await api('/auth/login', { method: 'POST', body: JSON.stringify(credentials) });
-  localStorage.setItem('assigntrackToken', data.token);
-  localStorage.setItem('assigntrackUser', JSON.stringify(data.user));
+  const { remember = false, ...loginCredentials } = credentials;
+  const data = await api('/auth/login', { method: 'POST', body: JSON.stringify(loginCredentials) });
+  logout();
+  const storage = remember ? localStorage : sessionStorage;
+  storage.setItem('assigntrackToken', data.token);
+  storage.setItem('assigntrackUser', JSON.stringify(data.user));
   return data.user;
+}
+
+export function getStoredToken() {
+  return localStorage.getItem('assigntrackToken') || sessionStorage.getItem('assigntrackToken');
 }
 
 export function dashboardPath(role) {
@@ -25,11 +32,13 @@ export function dashboardPath(role) {
 export function logout() {
   localStorage.removeItem('assigntrackToken');
   localStorage.removeItem('assigntrackUser');
+  sessionStorage.removeItem('assigntrackToken');
+  sessionStorage.removeItem('assigntrackUser');
 }
 
 export function getStoredUser() {
   try {
-    return JSON.parse(localStorage.getItem('assigntrackUser'));
+    return JSON.parse(localStorage.getItem('assigntrackUser') || sessionStorage.getItem('assigntrackUser'));
   } catch {
     return null;
   }

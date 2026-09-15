@@ -13,6 +13,7 @@ import "./login.css";
 function Login({ onSwitch, onLogin, initialError = "" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
 
@@ -30,7 +31,7 @@ function Login({ onSwitch, onLogin, initialError = "" }) {
       return;
     }
 
-    onLogin({ email: email.trim(), password })
+    onLogin({ email: email.trim(), password, remember })
       .then((user) => {
         setPopupName(user.name);
         setPopup(true);
@@ -256,7 +257,11 @@ function Login({ onSwitch, onLogin, initialError = "" }) {
 
               <label className="remember">
 
-                <input type="checkbox" />
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(event) => setRemember(event.target.checked)}
+                />
 
                 <span>Remember me</span>
 

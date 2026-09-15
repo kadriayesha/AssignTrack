@@ -17,7 +17,7 @@ const dbFile = path.join(dataDir, 'assigntrack.json');
 const PORT = Number(globalThis.process.env.PORT || 5000);
 const JWT_SECRET = globalThis.process.env.JWT_SECRET || 'assigntrack-development-secret';
 const COLLEGE_EMAIL_PATTERN = /^[^\s@]+@aiktc\.ac\.in$/i;
-const STUDENT_EMAIL_PATTERN = /^([0-9]{2})bit([0-9]+)@aiktc\.ac\.in$/i;
+const STUDENT_EMAIL_PATTERN = /^([0-9]{2})(d?bit)([0-9]+)@aiktc\.ac\.in$/i;
 
 fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(uploadDir, { recursive: true });
@@ -45,7 +45,7 @@ function createSeed() {
     { id: 'n_student', recipientId: 'u_student', title: 'New assignment posted', message: 'Responsive Portfolio Website is ready for submission.', type: 'assignment', read: false, createdAt: now(), link: '/student/assignments' },
     { id: 'n_faculty', recipientId: 'u_faculty', title: 'Welcome to AssignTrack', message: 'Your faculty workspace is ready.', type: 'system', read: false, createdAt: now(), link: '/faculty/dashboard' },
   ];
-  return { users, subjects, assignments, submissions, notifications, activities: [] };
+  return { users, subjects, assignments, submissions, notifications, announcements: [], doubts: [], activities: [] };
 }
 
 function loadDb() {
@@ -56,20 +56,23 @@ function loadDb() {
   }
   const stored = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
   let changed = false;
+  if (!Array.isArray(stored.announcements)) { stored.announcements = []; changed = true; }
+  if (!Array.isArray(stored.doubts)) { stored.doubts = []; changed = true; }
   const legacyIdentityMap = { 'admin@assigntrack.local': 'admin@aiktc.ac.in', 'faculty@assigntrack.local': 'rahul.sharma@aiktc.ac.in', 'student@assigntrack.local': '24bit14@aiktc.ac.in', 'mira@assigntrack.local': '25bit32@aiktc.ac.in' };
   stored.users = (stored.users || []).map((user) => {
     const next = { ...user };
     if (legacyIdentityMap[next.email?.toLowerCase()]) { next.email = legacyIdentityMap[next.email.toLowerCase()]; next.username = next.email.split('@')[0]; changed = true; }
     if (next.active !== undefined && next.isActive === undefined) { next.isActive = next.active; changed = true; }
     if (next.isAuthorized === undefined) { next.isAuthorized = next.role === 'faculty' || next.role === 'admin'; changed = true; }
-    if (next.role === 'student' && !next.enrollmentYear) {
+    if (next.role === 'student') {
       const student = STUDENT_EMAIL_PATTERN.exec(next.email || '');
-      if (student) { next.enrollmentYear = 2000 + Number(student[1]); next.department = 'BSc IT'; next.rollNumber = student[2]; changed = true; }
+      if (student) { const rollNumber = `${student[1]}${student[2].toLowerCase()}${student[3]}`; if (!next.enrollmentYear) next.enrollmentYear = 2000 + Number(student[1]); if (!next.department) next.department = 'BSc IT'; if (next.rollNumber !== rollNumber) next.rollNumber = rollNumber; changed = true; }
     }
     if (next.role === 'student' && !next.academicYear) { next.academicYear = ['I', 'II'].includes(String(next.semester).toUpperCase()) ? 'FY' : ['III', 'IV'].includes(String(next.semester).toUpperCase()) ? 'SY' : 'TY'; changed = true; }
     if (!next.updatedAt) { next.updatedAt = next.createdAt || now(); changed = true; }
     return next;
   });
+  stored.subjects = (stored.subjects || []).map((subject) => { if (!subject.academicYear) { subject.academicYear = 'TY'; changed = true; } return subject; });
   if (changed) fs.writeFileSync(dbFile, JSON.stringify(stored, null, 2));
   return stored;
 }
@@ -77,13 +80,17 @@ function loadDb() {
 let db = loadDb();
 const save = () => fs.writeFileSync(dbFile, JSON.stringify(db, null, 2));
 const ensureSubmissionFile = (submission) => {
-  if (submission.file && !submission.file.path?.endsWith('.json')) return submission;
   const assignment = db.assignments.find((item) => item.id === submission.assignmentId);
+  const questions = assignment?.questions || [];
+  const isMcq = Boolean(submission.answers && questions.length && questions.every((question) => question.type === 'MCQ' || question.type === 'Multiple Choice' || question.options?.length === 4));
+  if (submission.file && !isMcq && !submission.file.path?.endsWith('.json')) return submission;
   const student = findUser(submission.studentId);
-  const filename = `${submission.id}.txt`;
+  const faculty = findUser(assignment?.facultyId);
+  const subject = subjectFor(assignment?.subjectId);
+  const filename = isMcq ? `${submission.id}-mcq.txt` : `${submission.id}.txt`;
   const filePath = path.join(uploadDir, filename);
-  const report = [`Assignment: ${assignment?.title || 'Quiz'}`, `Student: ${student?.name || 'Student'}`, `Submitted: ${submission.submittedAt}`, `Marks: ${submission.marks ?? '-'} / ${submission.maximumMarks ?? '-'}`, '', 'Answers:', ...Object.entries(submission.answers || {}).map(([questionId, answer]) => `${questionId}: ${answer}`)].join('\n');
-  if (!fs.existsSync(filePath)) fs.writeFileSync(filePath, report);
+  const report = isMcq ? [`Assignment: ${assignment?.title || 'Quiz'}`, `Subject: ${subject?.name || '-'}`, `Faculty: ${faculty?.name || '-'}`, `Student: ${student?.name || 'Student'}`, `Student email: ${student?.email || '-'}`, `Submitted: ${submission.submittedAt || '-'}`, `Attempt: ${submission.attemptNumber || '-'}`, `Status: ${submission.status || '-'}`, `Marks: ${submission.marks ?? '-'} / ${submission.maximumMarks ?? assignment?.maximumMarks ?? '-'}`, `Comment: ${submission.comment || '-'}`, '', 'Questions and Answers:', ...questions.map((question, index) => { const selected = String(submission.answers?.[question.id] || '-').toUpperCase(); const selectedText = selected.length === 1 ? question.options?.[selected.charCodeAt(0) - 65] || '-' : '-'; const correct = String(question.correctAnswer || '-').toUpperCase(); const correctText = correct.length === 1 ? question.options?.[correct.charCodeAt(0) - 65] || '-' : '-'; return [`${index + 1}. ${question.questionText}`, ...(question.options || []).map((option, optionIndex) => `   ${String.fromCharCode(65 + optionIndex)}. ${option}`), `Student answer: ${selected}. ${selectedText}`, `Correct answer: ${correct}. ${correctText}`, ''].join('\n'); }), `Feedback: ${submission.feedback || '-'}`].join('\n') : [`Assignment: ${assignment?.title || 'Quiz'}`, `Student: ${student?.name || 'Student'}`, `Submitted: ${submission.submittedAt}`, `Marks: ${submission.marks ?? '-'} / ${submission.maximumMarks ?? '-'}`, '', 'Answers:', ...Object.entries(submission.answers || {}).map(([questionId, answer]) => `${questionId}: ${answer}`)].join('\n');
+  fs.writeFileSync(filePath, report);
   submission.file = { name: `${assignment?.title || 'quiz'}-submission.txt`, path: filename, size: fs.statSync(filePath).size, type: 'text/plain' };
   save();
   return submission;
@@ -151,8 +158,15 @@ const publicUser = (user) => {
   return safeUser;
 };
 const findUser = (userId) => db.users.find((user) => user.id === userId);
+const isFacultyId = (userId) => !userId || findUser(userId)?.role === 'faculty';
 db.submissions.filter((submission) => !submission.file && submission.answers).forEach(ensureSubmissionFile);
 const subjectFor = (subjectId) => db.subjects.find((subject) => subject.id === subjectId);
+const assignmentStatus = (assignment, submission) => {
+  if (!submission) return { status: 'not_started', isLate: false };
+  if (submission.status === 'resubmission_required') return { status: 'returned', isLate: false };
+  if (submission.status === 'graded') return { status: 'evaluated', isLate: new Date(submission.submittedAt) > new Date(assignment.deadline) };
+  return { status: 'under_review', isLate: new Date(submission.submittedAt) > new Date(assignment.deadline) };
+};
 const assignmentView = (assignment, studentId) => ({
   ...assignment,
   subject: subjectFor(assignment.subjectId),
@@ -168,16 +182,24 @@ const assignmentView = (assignment, studentId) => ({
     return safeQuestion;
   }),
   submission: db.submissions.filter((item) => item.assignmentId === assignment.id && (!studentId || item.studentId === studentId)).sort((a, b) => b.attemptNumber - a.attemptNumber)[0] || null,
+  ...(studentId ? assignmentStatus(assignment, db.submissions.filter((item) => item.assignmentId === assignment.id && item.studentId === studentId).sort((a, b) => b.attemptNumber - a.attemptNumber)[0]) : {}),
 });
 const fail = (res, status, message) => res.status(status).json({ message });
 const isCollegeEmail = (email) => COLLEGE_EMAIL_PATTERN.test(String(email || '').trim());
 const studentDetails = (email) => {
   const match = STUDENT_EMAIL_PATTERN.exec(String(email || '').trim().toLowerCase());
-  return match ? { enrollmentYear: 2000 + Number(match[1]), department: 'BSc IT', rollNumber: match[2] } : null;
+  return match ? { enrollmentYear: 2000 + Number(match[1]), department: 'BSc IT', rollNumber: `${match[1]}${match[2].toLowerCase()}${match[3]}` } : null;
 };
 const questionTypes = new Set(['MCQ', 'Short Answer', 'Long Answer']);
+const importedQuestionType = (value) => {
+  const type = String(value || '').trim().toLowerCase();
+  if (/multiple|mcq|choice/.test(type)) return 'MCQ';
+  if (/long/.test(type)) return 'Long Answer';
+  if (/short/.test(type)) return 'Short Answer';
+  return null;
+};
 const normalizeQuestion = (question, index = 0) => {
-  const type = question.type === 'Multiple Choice' ? 'MCQ' : question.type;
+  const type = importedQuestionType(question.type) || question.type;
   const options = Array.isArray(question.options) ? question.options.map((option) => String(option || '').trim()) : ['', '', '', ''];
   const normalized = { id: question.id || id(`question_${index}`), questionText: String(question.questionText || '').trim(), type: questionTypes.has(type) ? type : 'Short Answer', marks: Number(question.marks || 1), options: type === 'MCQ' ? options.slice(0, 4) : [], correctAnswer: type === 'MCQ' ? String(question.correctAnswer || '').trim() : '', source: question.source === 'question-bank' ? 'question-bank' : 'manual' };
   return normalized;
@@ -197,15 +219,20 @@ const parseQuestionBank = (text) => {
   const lines = text.split(/\r?\n/).map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const questions = [];
   let current = null;
+  const parseType = importedQuestionType;
   const push = () => { if (current?.questionText) questions.push(current); current = null; };
   lines.forEach((line) => {
-    const match = line.match(/^(?:Q(?:uestion)?\s*)?(\d+)[.)\-:]\s*(.+)$/i);
+    const match = line.match(/^(?:Q(?:uestion)?\s*)?(\d+)[-.):]\s*(.+)$/i);
     if (match) {
       push();
       const markMatch = match[2].match(/\s*[[(]\s*(\d+)\s*marks?\s*[\])]\s*$/i);
-      current = { questionText: (markMatch ? match[2].slice(0, markMatch.index) : match[2]).trim(), type: 'Short Answer', marks: markMatch ? Number(markMatch[1]) : 1, options: [], correctAnswer: '', source: 'question-bank' };
+      const questionText = (markMatch ? match[2].slice(0, markMatch.index) : match[2]).trim();
+      const typeMatch = questionText.match(/\s*[[(]\s*(multiple choice|mcq|short answer|long answer)\s*[\])]\s*$/i);
+      current = { questionText: (typeMatch ? questionText.slice(0, typeMatch.index) : questionText).trim(), type: typeMatch ? parseType(typeMatch[1]) : 'Short Answer', marks: markMatch ? Number(markMatch[1]) : 1, options: [], correctAnswer: '', source: 'question-bank' };
       return;
     }
+    const typeLine = line.match(/^(?:question\s*)?type\s*[:-]\s*(multiple choice|mcq|short answer|long answer)\s*$/i);
+    if (typeLine && current) { current.type = parseType(typeLine[1]); return; }
     const option = line.match(/^([A-D])[.)]\s*(.+)$/i);
     if (option && current) {
       current.type = 'MCQ';
@@ -227,8 +254,8 @@ const parseExcelQuestionBank = (buffer) => {
   return rows.map((row, index) => {
     const values = Object.fromEntries(Object.entries(row).map(([key, value]) => [key.toLowerCase().replace(/[^a-z0-9]/g, ''), value]));
     const options = ['a', 'b', 'c', 'd'].map((letter) => String(values[`option${letter}`] || values[letter] || '').trim());
-    const rawType = String(values.type || values.questiontype || '').trim();
-    const type = /multiple|mcq|choice/i.test(rawType) || options.some(Boolean) ? 'MCQ' : /long/i.test(rawType) ? 'Long Answer' : 'Short Answer';
+    const rawType = values.type || values.questiontype || values.answertype || values.responsetype || values.format || values.kind || '';
+    const type = options.some(Boolean) ? 'MCQ' : importedQuestionType(rawType) || 'Short Answer';
     let correctAnswer = String(values.correctanswer || values.answer || '').trim().toUpperCase().replace(/^OPTION\s+/, '');
     if (!['A', 'B', 'C', 'D'].includes(correctAnswer)) correctAnswer = '';
     return normalizeQuestion({ id: id(`imported_${index}`), questionText: values.questiontext || values.question || values.text || String(Object.values(row)[0] || ''), type, options, correctAnswer, marks: Number(values.marks || values.mark || 1), source: 'question-bank' }, index);
@@ -341,11 +368,17 @@ app.get('/api/auth/google/callback', async (req, res) => {
 
 app.get('/api/students/dashboard', auth, allow('student'), (req, res) => {
   const assignments = db.assignments.filter((item) => item.active && item.studentIds.includes(req.user.id)).map((item) => assignmentView(item, req.user.id));
+  const dueSoon = assignments.filter((item) => !item.submission && new Date(item.deadline) > Date.now() && new Date(item.deadline) - Date.now() < 48 * 3600000);
+  dueSoon.forEach((assignment) => { const reminderId = `deadline_${assignment.id}_${req.user.id}`; if (!db.notifications.some((item) => item.id === reminderId)) db.notifications.push({ id: reminderId, recipientId: req.user.id, title: 'Deadline reminder', message: `${assignment.title} is due soon.`, type: 'deadline', read: false, createdAt: now(), link: '/student/assignments' }); });
+  if (dueSoon.length) save();
   const submissions = db.submissions.filter((item) => item.studentId === req.user.id).map((item) => ({ ...item, assignment: db.assignments.find((assignment) => assignment.id === item.assignmentId) }));
   const graded = submissions.filter((item) => item.status === 'graded');
   const average = graded.length ? Math.round(graded.reduce((sum, item) => sum + (item.marks / item.maximumMarks) * 100, 0) / graded.length) : 0;
   res.json({ user: publicUser(findUser(req.user.id)), assignments, submissions, notifications: db.notifications.filter((item) => item.recipientId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), stats: { total: assignments.length, pending: assignments.filter((item) => !item.submission).length, submitted: submissions.filter((item) => item.status === 'submitted').length, graded: graded.length, dueSoon: assignments.filter((item) => !item.submission && new Date(item.deadline) > Date.now() && new Date(item.deadline) - Date.now() < 7 * 86400000).length, average } });
 });
+app.get('/api/students/announcements', auth, allow('student'), (req, res) => { const subjectIds = db.subjects.filter((subject) => subject.studentIds?.includes(req.user.id)).map((subject) => subject.id); res.json({ announcements: db.announcements.filter((item) => subjectIds.includes(item.subjectId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }); });
+app.post('/api/students/assignments/:id/doubts', auth, allow('student'), (req, res) => { const assignment = db.assignments.find((item) => item.id === req.params.id && item.studentIds.includes(req.user.id)); if (!assignment || !req.body.message) return fail(res, 400, 'Assignment and doubt message are required.'); const doubt = { id: id('doubt'), assignmentId: assignment.id, questionId: req.body.questionId || null, studentId: req.user.id, facultyId: assignment.facultyId, message: String(req.body.message).trim(), reply: '', status: 'pending', createdAt: now(), repliedAt: null }; db.doubts.push(doubt); db.notifications.push({ id: id('notification'), recipientId: assignment.facultyId, title: 'New assignment doubt', message: `${findUser(req.user.id)?.name || 'A student'} asked a doubt on ${assignment.title}.`, type: 'doubt', read: false, createdAt: now(), link: '/faculty/doubts' }); save(); res.status(201).json({ doubt }); });
+app.get('/api/students/doubts', auth, allow('student'), (req, res) => res.json({ doubts: db.doubts.filter((item) => item.studentId === req.user.id) }));
 app.get('/api/students/assignments', auth, allow('student'), (req, res) => res.json({ assignments: db.assignments.filter((item) => item.active && item.studentIds.includes(req.user.id)).map((item) => assignmentView(item, req.user.id)) }));
 app.get('/api/students/assignments/:id', auth, allow('student'), (req, res) => { const item = db.assignments.find((assignment) => assignment.id === req.params.id && assignment.studentIds.includes(req.user.id)); return item ? res.json({ assignment: assignmentView(item, req.user.id) }) : fail(res, 404, 'Assignment not found.'); });
 app.post('/api/students/assignments/:id/quiz-submit', auth, allow('student'), (req, res) => {
@@ -358,14 +391,14 @@ app.post('/api/students/assignments/:id/quiz-submit', auth, allow('student'), (r
   if (questions.some((question) => !['A', 'B', 'C', 'D'].includes(answers[question.id]))) return fail(res, 400, 'Please answer every question before submitting.');
   const attempts = db.submissions.filter((item) => item.assignmentId === assignment.id && item.studentId === req.user.id);
   if (attempts.length >= assignment.attemptsAllowed) return fail(res, 400, 'You have used all allowed submission attempts.');
-  if (Date.now() > new Date(assignment.deadline).getTime()) return fail(res, 400, 'The submission deadline has passed.');
+  const isLate = Date.now() > new Date(assignment.deadline).getTime();
   const correctAnswers = questions.filter((question) => answers[question.id] === String(question.correctAnswer || '').trim().toUpperCase()).length;
   const marks = Math.round((correctAnswers / questions.length) * assignment.maximumMarks * 100) / 100;
   const quizFileName = `${id('quiz')}.txt`;
   const submittedAt = now();
-  const quizReport = [`Assignment: ${assignment.title}`, `Student: ${findUser(req.user.id)?.name || 'Student'}`, `Submitted: ${submittedAt}`, `Marks: ${marks} / ${assignment.maximumMarks}`, '', 'Answers:', ...Object.entries(answers).map(([questionId, answer]) => `${questionId}: ${answer}`)].join('\n');
+  const quizReport = [`Assignment: ${assignment.title}`, `Student: ${findUser(req.user.id)?.name || 'Student'}`, `Submitted: ${submittedAt}`, `Marks: ${marks} / ${assignment.maximumMarks}`, '', 'Multiple Choice Answers:', ...questions.map((question, index) => { const selected = answers[question.id]; const optionText = question.options?.[selected.charCodeAt(0) - 65] || ''; return [`${index + 1}. ${question.questionText}`, ...(question.options || []).map((option, optionIndex) => `   ${String.fromCharCode(65 + optionIndex)}. ${option}`), `Selected answer: ${selected}. ${optionText}`, `Correct answer: ${question.correctAnswer || '-'}`, ''].join('\n'); })].join('\n');
   fs.writeFileSync(path.join(uploadDir, quizFileName), quizReport);
-  const submission = { id: id('submission'), assignmentId: assignment.id, studentId: req.user.id, file: { name: `${assignment.title}-quiz.txt`, path: quizFileName, size: fs.statSync(path.join(uploadDir, quizFileName)).size, type: 'text/plain' }, answers, comment: String(req.body.comment || ''), submittedAt, attemptNumber: attempts.length + 1, status: 'graded', marks, feedback: `Automatically graded: ${correctAnswers} of ${questions.length} correct.`, evaluatedAt: now(), maximumMarks: assignment.maximumMarks };
+  const submission = { id: id('submission'), assignmentId: assignment.id, studentId: req.user.id, file: { name: `${assignment.title}-quiz.txt`, path: quizFileName, size: fs.statSync(path.join(uploadDir, quizFileName)).size, type: 'text/plain' }, answers, comment: String(req.body.comment || ''), submittedAt, attemptNumber: attempts.length + 1, status: 'graded', isLate, marks, feedback: `Automatically graded: ${correctAnswers} of ${questions.length} correct.`, evaluatedAt: now(), maximumMarks: assignment.maximumMarks };
   db.submissions.push(submission); db.notifications.push({ id: id('notification'), recipientId: assignment.facultyId, title: 'New quiz submission received', message: `${findUser(req.user.id).name} submitted ${assignment.title}.`, type: 'submission', read: false, createdAt: now(), link: '/faculty/submissions' }); save(); res.status(201).json({ submission });
 });
 app.post('/api/students/assignments/:id/submit', auth, allow('student'), upload.single('file'), (req, res) => {
@@ -379,10 +412,10 @@ app.post('/api/students/assignments/:id/submit', auth, allow('student'), upload.
   } else if (!req.file) return fail(res, 400, 'Please upload a PDF, document, presentation, or ZIP file.');
   const attempts = db.submissions.filter((item) => item.assignmentId === assignment.id && item.studentId === req.user.id);
   if (attempts.length >= assignment.attemptsAllowed) return fail(res, 400, 'You have used all allowed submission attempts.');
-  if (Date.now() > new Date(assignment.deadline).getTime()) return fail(res, 400, 'The submission deadline has passed.');
+  const isLate = Date.now() > new Date(assignment.deadline).getTime();
   const correctAnswers = isQuiz ? assignment.questions.filter((question) => answers[question.id] === question.correctAnswer).length : 0;
   const quizMarks = isQuiz ? Math.round((correctAnswers / assignment.questions.length) * assignment.maximumMarks * 100) / 100 : null;
-  const submission = { id: id('submission'), assignmentId: assignment.id, studentId: req.user.id, file: req.file ? { name: req.file.originalname, path: req.file.filename, size: req.file.size, type: req.file.mimetype } : null, answers: isQuiz ? answers : {}, comment: String(req.body.comment || ''), submittedAt: now(), attemptNumber: attempts.length + 1, status: isQuiz ? 'graded' : 'submitted', maximumMarks: assignment.maximumMarks, ...(isQuiz ? { marks: quizMarks, feedback: `Automatically graded: ${correctAnswers} of ${assignment.questions.length} correct.`, evaluatedAt: now() } : {}) };
+  const submission = { id: id('submission'), assignmentId: assignment.id, studentId: req.user.id, file: req.file ? { name: req.file.originalname, path: req.file.filename, size: req.file.size, type: req.file.mimetype } : null, answers: isQuiz ? answers : {}, comment: String(req.body.comment || ''), submittedAt: now(), attemptNumber: attempts.length + 1, status: isQuiz ? 'graded' : 'submitted', isLate, maximumMarks: assignment.maximumMarks, ...(isQuiz ? { marks: quizMarks, feedback: `Automatically graded: ${correctAnswers} of ${assignment.questions.length} correct.`, evaluatedAt: now() } : {}) };
   db.submissions.push(submission); db.notifications.push({ id: id('notification'), recipientId: assignment.facultyId, title: 'New submission received', message: `${findUser(req.user.id).name} submitted ${assignment.title}.`, type: 'submission', read: false, createdAt: now(), link: '/faculty/submissions' }); save(); res.status(201).json({ submission });
 });
 app.get('/api/students/submissions', auth, allow('student'), (req, res) => res.json({ submissions: db.submissions.filter((item) => item.studentId === req.user.id).map((item) => ({ ...item, assignment: db.assignments.find((a) => a.id === item.assignmentId) })) }));
@@ -392,6 +425,10 @@ app.get('/api/students/profile', auth, allow('student'), (req, res) => res.json(
 app.put('/api/students/profile', auth, allow('student'), (req, res) => { const user = findUser(req.user.id); const academicYear = ['FY', 'SY', 'TY'].includes(req.body.academicYear) ? req.body.academicYear : user.academicYear; const validSemesters = { FY: ['I', 'II'], SY: ['III', 'IV'], TY: ['V', 'VI'] }; const semester = validSemesters[academicYear]?.includes(String(req.body.semester || '').toUpperCase()) ? String(req.body.semester).toUpperCase() : user.semester; if (!validSemesters[academicYear]?.includes(semester)) return fail(res, 400, 'Please select a valid semester for your year.'); Object.assign(user, { name: req.body.name || user.name, email: req.body.email || user.email, department: req.body.department || user.department, academicYear, semester }); save(); res.json({ user: publicUser(user) }); });
 
 app.get('/api/faculty/dashboard', auth, allow('faculty'), (req, res) => { const assignments = db.assignments.filter((item) => item.facultyId === req.user.id); const submissions = db.submissions.filter((item) => assignments.some((a) => a.id === item.assignmentId)).map((item) => { const submission = ensureSubmissionFile(item); return { ...submission, assignment: db.assignments.find((assignment) => assignment.id === submission.assignmentId), student: publicUser(findUser(submission.studentId)) }; }); res.json({ user: publicUser(findUser(req.user.id)), assignments: assignments.map((item) => assignmentView(item)), submissions, stats: { assignments: assignments.length, students: new Set(assignments.flatMap((item) => item.studentIds)).size, pending: submissions.filter((item) => item.status === 'submitted').length, graded: submissions.filter((item) => item.status === 'graded').length, upcoming: assignments.filter((item) => new Date(item.deadline) > Date.now()).length }, notifications: db.notifications.filter((item) => item.recipientId === req.user.id) }); });
+app.get('/api/faculty/announcements', auth, allow('faculty'), (req, res) => res.json({ announcements: db.announcements.filter((item) => item.facultyId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }));
+app.post('/api/faculty/announcements', auth, allow('faculty'), (req, res) => { const subject = subjectFor(req.body.subjectId); if (!subject || subject.facultyId !== req.user.id || !req.body.title || !req.body.message) return fail(res, 400, 'Choose an assigned subject and provide announcement details.'); const announcement = { id: id('announcement'), facultyId: req.user.id, subjectId: subject.id, title: String(req.body.title).trim(), message: String(req.body.message).trim(), createdAt: now() }; db.announcements.push(announcement); (subject.studentIds || []).forEach((studentId) => db.notifications.push({ id: id('notification'), recipientId: studentId, title: announcement.title, message: announcement.message, type: 'announcement', read: false, createdAt: announcement.createdAt, link: '/student/notifications' })); save(); res.status(201).json({ announcement }); });
+app.get('/api/faculty/doubts', auth, allow('faculty'), (req, res) => res.json({ doubts: db.doubts.filter((item) => item.facultyId === req.user.id).map((item) => { const assignment = db.assignments.find((candidate) => candidate.id === item.assignmentId); const questionIndex = assignment?.questions?.findIndex((question) => question.id === item.questionId) ?? -1; return { ...item, questionNumber: questionIndex >= 0 ? questionIndex + 1 : null, questionText: questionIndex >= 0 ? assignment.questions[questionIndex].questionText : '', student: publicUser(findUser(item.studentId)), assignment }; }) }));
+app.patch('/api/faculty/doubts/:id', auth, allow('faculty'), (req, res) => { const doubt = db.doubts.find((item) => item.id === req.params.id && item.facultyId === req.user.id); if (!doubt || !req.body.reply) return fail(res, 400, 'A reply is required.'); Object.assign(doubt, { reply: String(req.body.reply).trim(), status: req.body.status === 'resolved' ? 'resolved' : 'answered', repliedAt: now() }); db.notifications.push({ id: id('notification'), recipientId: doubt.studentId, title: 'Faculty replied to your doubt', message: doubt.reply, type: 'doubt', read: false, createdAt: now(), link: '/student/notifications' }); save(); res.json({ doubt }); });
 app.get('/api/faculty/assignments', auth, allow('faculty'), (req, res) => res.json({ assignments: db.assignments.filter((item) => item.facultyId === req.user.id).map((item) => assignmentView(item)) }));
 app.post('/api/faculty/assignments', auth, allow('faculty'), (req, res) => { const { title, subjectId, description, instructions, deadline, maximumMarks, studentIds, targetClass, allowedFileTypes, maxFileSize, attemptsAllowed, questions } = req.body; if (!title || !subjectId || !deadline || !maximumMarks) return fail(res, 400, 'Title, subject, deadline, and maximum marks are required.'); const subject = subjectFor(subjectId); if (!subject || !subject.active || subject.facultyId !== req.user.id) return fail(res, 403, 'You can only create assignments for your assigned subjects.'); const questionError = validateQuestions(questions, maximumMarks); if (questionError) return fail(res, 400, questionError); const classSemesters = targetClass === 'FY' ? ['I', 'II'] : targetClass === 'SY' ? ['III', 'IV'] : targetClass === 'TY' ? ['V', 'VI'] : null; const classStudents = classSemesters ? db.users.filter((user) => user.role === 'student' && classSemesters.includes(String(user.semester || '').toUpperCase())) : []; const students = classSemesters ? classStudents.map((student) => student.id) : Array.isArray(studentIds) && studentIds.length ? studentIds : (subject.studentIds || []); if (students.some((studentId) => { const student = findUser(studentId); return !student || student.role !== 'student'; })) return fail(res, 400, 'Assigned students must be valid student accounts.'); const assignment = { id: id('assignment'), title, subjectId, description: description || '', instructions: instructions || '', deadline, maximumMarks: Number(maximumMarks), facultyId: req.user.id, targetClass: targetClass || 'all', studentIds: students, questions: questions.map(normalizeQuestion), allowedFileTypes: allowedFileTypes || ['pdf', 'docx', 'zip'], maxFileSize: Number(maxFileSize || 10), attemptsAllowed: Number(attemptsAllowed || 1), resources: [], active: true, createdAt: now(), updatedAt: now() }; db.assignments.push(assignment); students.forEach((studentId) => db.notifications.push({ id: id('notification'), recipientId: studentId, title: 'New assignment posted', message: `${title} has been assigned to you.`, type: 'assignment', read: false, createdAt: now(), link: `/student/assignments/${assignment.id}` })); save(); res.status(201).json({ assignment: assignmentView(assignment) }); });
 app.put('/api/faculty/assignments/:id', auth, allow('faculty'), (req, res) => { const assignment = db.assignments.find((item) => item.id === req.params.id && item.facultyId === req.user.id); if (!assignment) return fail(res, 404, 'Assignment not found.'); const subject = subjectFor(req.body.subjectId || assignment.subjectId); if (!subject || subject.facultyId !== req.user.id) return fail(res, 403, 'You can only use your assigned subjects.'); const maximumMarks = Number(req.body.maximumMarks || assignment.maximumMarks); if (req.body.questions) { const questionError = validateQuestions(req.body.questions, maximumMarks); if (questionError) return fail(res, 400, questionError); assignment.questions = req.body.questions.map(normalizeQuestion); } Object.assign(assignment, { title: req.body.title || assignment.title, subjectId: subject.id, description: req.body.description ?? assignment.description, instructions: req.body.instructions ?? assignment.instructions, deadline: req.body.deadline || assignment.deadline, maximumMarks, allowedFileTypes: req.body.allowedFileTypes || assignment.allowedFileTypes, maxFileSize: Number(req.body.maxFileSize || assignment.maxFileSize), attemptsAllowed: Number(req.body.attemptsAllowed || assignment.attemptsAllowed), studentIds: Array.isArray(req.body.studentIds) ? req.body.studentIds : assignment.studentIds, updatedAt: now() }); save(); res.json({ assignment: assignmentView(assignment) }); });
@@ -440,9 +477,10 @@ app.get('/api/admin/users', auth, allow('admin'), (req, res) => res.json({ users
 app.post('/api/admin/users', auth, allow('admin'), async (req, res) => { const { name, email, password, facultyId, department } = req.body; const normalizedEmail = String(email || '').trim().toLowerCase(); if (!name || !normalizedEmail || !password) return fail(res, 400, 'Name, AIKTC email, and password are required.'); if (!isCollegeEmail(normalizedEmail)) return fail(res, 400, 'Please use an AIKTC college email address.'); if (studentDetails(normalizedEmail)) return fail(res, 400, 'Student accounts must be created through student registration.'); if (db.users.some((item) => item.email.toLowerCase() === normalizedEmail)) return fail(res, 409, 'This college email is already registered.'); const user = { id: id('u'), name: name.trim(), username: normalizedEmail.split('@')[0], email: normalizedEmail, role: 'faculty', facultyId: facultyId || `FAC-${String(db.users.length).padStart(3, '0')}`, department: department || 'Information Technology', passwordHash: await bcrypt.hash(password, 10), isActive: true, isAuthorized: true, createdAt: now(), updatedAt: now() }; db.users.push(user); save(); res.status(201).json({ user: publicUser(user) }); });
 app.put('/api/admin/users/:id', auth, allow('admin'), (req, res) => { const user = findUser(req.params.id); if (!user || user.role === 'admin') return fail(res, 404, 'User not found.'); if (req.body.email && !isCollegeEmail(req.body.email)) return fail(res, 400, 'Please use an AIKTC college email address.'); Object.assign(user, { name: req.body.name || user.name, email: req.body.email?.trim().toLowerCase() || user.email, facultyId: req.body.facultyId || user.facultyId, department: req.body.department || user.department, isActive: req.body.isActive ?? req.body.active ?? user.isActive ?? user.active, isAuthorized: req.body.isAuthorized ?? user.isAuthorized, updatedAt: now() }); user.active = user.isActive; save(); res.json({ user: publicUser(user) }); });
 app.get('/api/admin/subjects', auth, allow('admin'), (_req, res) => res.json({ subjects: db.subjects }));
-app.post('/api/admin/subjects', auth, allow('admin'), (req, res) => { const subject = { id: id('subject'), name: req.body.name, code: req.body.code, facultyId: req.body.facultyId || null, studentIds: req.body.studentIds || [], active: true, createdAt: now() }; if (!subject.name || !subject.code) return fail(res, 400, 'Subject name and code are required.'); db.subjects.push(subject); save(); res.status(201).json({ subject }); });
-app.put('/api/admin/subjects/:id', auth, allow('admin'), (req, res) => { const subject = db.subjects.find((item) => item.id === req.params.id); if (!subject) return fail(res, 404, 'Subject not found.'); Object.assign(subject, { name: req.body.name || subject.name, code: req.body.code || subject.code, facultyId: req.body.facultyId ?? subject.facultyId, studentIds: req.body.studentIds ?? subject.studentIds, active: req.body.active ?? subject.active }); save(); res.json({ subject }); });
+app.post('/api/admin/subjects', auth, allow('admin'), (req, res) => { const academicYear = ['FY', 'SY', 'TY'].includes(req.body.academicYear) ? req.body.academicYear : 'TY'; const subject = { id: id('subject'), name: req.body.name, code: req.body.code, academicYear, facultyId: req.body.facultyId || null, studentIds: db.users.filter((user) => user.role === 'student' && user.academicYear === academicYear).map((user) => user.id), active: true, createdAt: now() }; if (!subject.name || !subject.code) return fail(res, 400, 'Subject name and code are required.'); if (!isFacultyId(subject.facultyId)) return fail(res, 400, 'Subjects can only be assigned to faculty accounts.'); db.subjects.push(subject); save(); res.status(201).json({ subject }); });
+app.put('/api/admin/subjects/:id', auth, allow('admin'), (req, res) => { const subject = db.subjects.find((item) => item.id === req.params.id); if (!subject) return fail(res, 404, 'Subject not found.'); const facultyId = req.body.facultyId ?? subject.facultyId; const academicYear = req.body.academicYear ?? subject.academicYear ?? 'TY'; if (!['FY', 'SY', 'TY'].includes(academicYear)) return fail(res, 400, 'Subject class must be FY, SY, or TY.'); if (!isFacultyId(facultyId)) return fail(res, 400, 'Subjects can only be assigned to faculty accounts.'); Object.assign(subject, { name: req.body.name || subject.name, code: req.body.code || subject.code, academicYear, facultyId, studentIds: db.users.filter((user) => user.role === 'student' && user.academicYear === academicYear).map((user) => user.id), active: req.body.active ?? subject.active }); save(); res.json({ subject }); });
 app.get('/api/admin/assignments', auth, allow('admin'), (_req, res) => res.json({ assignments: db.assignments.map((item) => assignmentView(item)) }));
+app.get('/api/admin/submissions', auth, allow('admin'), (_req, res) => res.json({ submissions: db.submissions.map((item) => ({ ...item, assignment: db.assignments.find((assignment) => assignment.id === item.assignmentId), student: publicUser(findUser(item.studentId)), faculty: publicUser(findUser(db.assignments.find((assignment) => assignment.id === item.assignmentId)?.facultyId)) })) }));
 app.get('/api/notifications', auth, (req, res) => res.json({ notifications: db.notifications.filter((item) => item.recipientId === req.user.id) }));
 app.patch('/api/notifications/:id/read', auth, (req, res) => { const notification = db.notifications.find((item) => item.id === req.params.id && item.recipientId === req.user.id); if (!notification) return fail(res, 404, 'Notification not found.'); notification.read = true; save(); res.json({ notification }); });
 
